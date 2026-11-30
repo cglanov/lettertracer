@@ -1,0 +1,1513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Manuscript Pen Stroke Practice</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --paper-bg: #faf6ee;
+      --paper-dot: rgba(180, 165, 140, 0.14);
+      --ink-color: #1d4ed8;
+      --ink-glow: rgba(37, 99, 235, 0.25);
+      --track-color: #e4ded3;
+      --guide-ascender: #93c5fd;
+      --guide-midline: #f87171;
+      --guide-baseline: #60a5fa;
+      --guide-descender: #cbd5e1;
+      --hint-color: #f59e0b;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--paper-bg);
+      background-image: radial-gradient(var(--paper-dot) 1px, transparent 1px);
+      background-size: 24px 24px;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    /* Main full-screen layout */
+    #app {
+      width: 100vw;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Tracing stage */
+    #stage-container {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      touch-action: none;
+      padding: 0.5rem;
+    }
+
+    #trace-svg {
+      width: 100%;
+      height: 100%;
+      max-width: 720px;
+      max-height: 100%;
+      touch-action: none;
+      overflow: visible;
+    }
+
+    /* Pulse animation for active start badge */
+    @keyframes startPulse {
+      0%, 100% { transform: scale(1); opacity: 0.95; }
+      50% { transform: scale(1.16); opacity: 1; }
+    }
+    .start-badge-pulse {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: startPulse 1.8s ease-in-out infinite;
+    }
+
+    /* Hint ripple for dot strokes */
+    @keyframes dotRipple {
+      0% { r: 10; opacity: 0.9; stroke-width: 5; }
+      100% { r: 34; opacity: 0; stroke-width: 1.5; }
+    }
+    .dot-ripple-anim {
+      animation: dotRipple 1.2s ease-out infinite;
+    }
+
+    /* Celebration canvas overlay */
+    #confetti-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      pointer-events: none;
+      z-index: 40;
+    }
+
+    /* Custom scrollbar inside picker modal */
+    .picker-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .picker-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <!-- Minimal Top Toolbar -->
+    <header class="w-full z-20 px-3 py-2.5 sm:px-5 sm:py-3 flex items-center justify-between gap-2 bg-[#faf6ee]/90 backdrop-blur-md border-b border-amber-900/10">
+      <!-- Left: Section Badge & Progress -->
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="section-badge" class="px-2.5 py-1 rounded-full text-xs font-semibold tracking-wide bg-blue-100 text-blue-800 whitespace-nowrap">
+          Capitals
+        </span>
+        <span id="progress-label" class="text-sm sm:text-base font-bold text-slate-800 whitespace-nowrap">
+          A &bull; 1 / 62
+        </span>
+      </div>
+
+      <!-- Right: Controls -->
+      <div class="flex items-center gap-1 sm:gap-1.5">
+        <button id="btn-prev" title="Previous Character" aria-label="Previous Character"
+          class="p-2 sm:p-2.5 rounded-xl bg-white/80 hover:bg-white active:scale-95 text-slate-700 border border-slate-200/80 shadow-sm transition">
+          <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+        </button>
+
+        <button id="btn-next" title="Next Character" aria-label="Next Character"
+          class="p-2 sm:p-2.5 rounded-xl bg-white/80 hover:bg-white active:scale-95 text-slate-700 border border-slate-200/80 shadow-sm transition">
+          <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+
+        <button id="btn-replay" title="Clear / Replay Character" aria-label="Clear and Replay Character"
+          class="p-2 sm:p-2.5 rounded-xl bg-white/80 hover:bg-white active:scale-95 text-slate-700 border border-slate-200/80 shadow-sm transition">
+          <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M5.64 18.36A9 9 0 1 0 5.64 5.64L4 9" />
+          </svg>
+        </button>
+
+        <button id="btn-picker" title="Choose Character" aria-label="Open Character Picker"
+          class="p-2 sm:p-2.5 rounded-xl bg-white/80 hover:bg-white active:scale-95 text-slate-700 border border-slate-200/80 shadow-sm transition">
+          <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h4v4H4V6zm6 0h4v4h-4V6zm6 0h4v4h-4V6zM4 14h4v4H4v-4zm6 0h4v4h-4v-4zm6 0h4v4h-4v-4z" />
+          </svg>
+        </button>
+
+        <button id="btn-sound" title="Toggle Sound" aria-label="Toggle Sound"
+          class="p-2 sm:p-2.5 rounded-xl bg-white/80 hover:bg-white active:scale-95 text-slate-700 border border-slate-200/80 shadow-sm transition">
+          <svg id="icon-sound-on" class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14" />
+          </svg>
+          <svg id="icon-sound-off" class="w-4 h-4 sm:w-5 sm:h-5 hidden text-slate-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Full-Screen Tracing Canvas -->
+    <main id="stage-container">
+      <!-- Subtle Stroke Progress Pill at Bottom -->
+      <div id="stroke-status" class="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-10 px-4 py-1.5 rounded-full bg-white/85 backdrop-blur-sm border border-amber-900/10 shadow-sm text-xs sm:text-sm font-medium text-slate-600 flex items-center gap-2 transition-opacity duration-300">
+        <span id="stroke-dots" class="flex items-center gap-1.5"></span>
+        <span id="stroke-text">Stroke 1 of 3</span>
+      </div>
+
+      <!-- Main Responsive SVG Stage (400 x 500 logical units) -->
+      <svg id="trace-svg" viewBox="0 0 400 500" preserveAspectRatio="xMidYMid meet" aria-label="Handwriting Tracing Canvas">
+        <defs>
+          <!-- Soft glow for hint trail -->
+          <filter id="hint-glow" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="4" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+          <!-- Subtle shadow for active start badge -->
+          <filter id="badge-shadow" x="-30%" y="-30%" width="160%" height="160%">
+            <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#1e3a8a" flood-opacity="0.28" />
+          </filter>
+        </defs>
+
+        <!-- Notebook Handwriting Guide Lines -->
+        <g id="guide-lines" pointer-events="none">
+          <!-- Ascender / Top Line (y = 100) -->
+          <line x1="-1000" y1="100" x2="1400" y2="100" stroke="#93c5fd" stroke-width="2" />
+          <!-- Midline / x-height (y = 220) -->
+          <line x1="-1000" y1="220" x2="1400" y2="220" stroke="#fca5a5" stroke-width="2" stroke-dasharray="10 8" />
+          <!-- Baseline (y = 340) -->
+          <line x1="-1000" y1="340" x2="1400" y2="340" stroke="#60a5fa" stroke-width="2.5" />
+          <!-- Descender Line (y = 430) -->
+          <line x1="-1000" y1="430" x2="1400" y2="430" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="4 6" />
+        </g>
+
+        <!-- Layer 1: Light-gray friendly track grooves for all strokes -->
+        <g id="layer-tracks"></g>
+
+        <!-- Layer 2: Completed & active ink strokes -->
+        <g id="layer-ink"></g>
+
+        <!-- Layer 3: Active stroke dashed directional guide & arrow cue -->
+        <g id="layer-guides" pointer-events="none"></g>
+
+        <!-- Layer 4: 10-Second Idle Hint Animation -->
+        <g id="layer-hint" pointer-events="none" style="display: none;"></g>
+
+        <!-- Layer 5: Start dot badge (1, 2, 3...) -->
+        <g id="layer-badges" pointer-events="none"></g>
+      </svg>
+    </main>
+
+    <!-- Celebration Banner (shown briefly on full 62-char loop completion) -->
+    <div id="loop-toast" class="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl bg-emerald-600 text-white font-semibold shadow-xl opacity-0 scale-95 transition-all duration-300 text-center text-sm sm:text-base">
+      Amazing! You completed all 62 characters! Starting again from A.
+    </div>
+
+    <!-- Confetti Canvas -->
+    <canvas id="confetti-canvas"></canvas>
+
+    <!-- Character Picker Modal -->
+    <div id="picker-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-xs p-3 sm:p-6">
+      <div class="bg-[#faf6ee] w-full max-w-xl max-h-[85dvh] rounded-3xl shadow-2xl border border-amber-900/15 flex flex-col overflow-hidden">
+        <div class="px-5 py-4 border-b border-amber-900/10 flex items-center justify-between">
+          <div>
+            <h2 class="text-lg font-bold text-slate-800">Choose a Character</h2>
+            <p class="text-xs text-slate-500">Capitals (A–Z), Numerals (0–9), Lowercase (a–z)</p>
+          </div>
+          <button id="btn-close-picker" aria-label="Close Character Picker"
+            class="p-2 rounded-xl hover:bg-amber-900/10 text-slate-600 transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <div id="picker-content" class="p-4 sm:p-5 overflow-y-auto picker-scroll space-y-5"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * AUTHENTIC MANUSCRIPT PEN STROKE DEFINITIONS (Zaner-Bloser Standard Print)
+     * ============================================================================
+     * Logical SVG coordinate system: viewBox="0 0 400 500"
+     *   - Ascender / Top line: y = 100
+     *   - Midline / x-height:  y = 220
+     *   - Baseline:            y = 340
+     *   - Descender line:      y = 430
+     *   - Horizontal center:   x = 200
+     *
+     * Every character is an array of strokes in exact pedagogical order.
+     * Each stroke is either:
+     *   { d: "SVG path data" }
+     * or for dot strokes ('i', 'j'):
+     *   { isDot: true, x: number, y: number }
+     */
+    const CHARACTERS = [
+      // ===================== CAPITALS (A - Z) =====================
+      {
+        char: 'A', section: 'Capitals',
+        strokes: [
+          { d: 'M 200 100 L 116 340' },
+          { d: 'M 200 100 L 284 340' },
+          { d: 'M 144 260 L 256 260' }
+        ]
+      },
+      {
+        char: 'B', section: 'Capitals',
+        strokes: [
+          { d: 'M 134 100 L 134 340' },
+          { d: 'M 134 100 L 208 100 C 266 100, 268 214, 206 214 L 134 214' },
+          { d: 'M 134 214 L 214 214 C 278 214, 280 340, 212 340 L 134 340' }
+        ]
+      },
+      {
+        char: 'C', section: 'Capitals',
+        strokes: [
+          { d: 'M 272 142 C 254 112, 228 100, 198 100 C 138 100, 114 156, 114 220 C 114 284, 138 340, 198 340 C 230 340, 256 326, 274 296' }
+        ]
+      },
+      {
+        char: 'D', section: 'Capitals',
+        strokes: [
+          { d: 'M 132 100 L 132 340' },
+          { d: 'M 132 100 L 190 100 C 264 100, 284 156, 284 220 C 284 284, 264 340, 190 340 L 132 340' }
+        ]
+      },
+      {
+        char: 'E', section: 'Capitals',
+        strokes: [
+          { d: 'M 136 100 L 136 340' },
+          { d: 'M 136 100 L 266 100' },
+          { d: 'M 136 216 L 246 216' },
+          { d: 'M 136 340 L 270 340' }
+        ]
+      },
+      {
+        char: 'F', section: 'Capitals',
+        strokes: [
+          { d: 'M 138 100 L 138 340' },
+          { d: 'M 138 100 L 268 100' },
+          { d: 'M 138 218 L 248 218' }
+        ]
+      },
+      {
+        char: 'G', section: 'Capitals',
+        strokes: [
+          { d: 'M 272 140 C 254 112, 228 100, 198 100 C 138 100, 114 156, 114 220 C 114 284, 138 340, 198 340 C 242 340, 274 310, 274 264 L 274 224' },
+          { d: 'M 210 224 L 274 224' }
+        ]
+      },
+      {
+        char: 'H', section: 'Capitals',
+        strokes: [
+          { d: 'M 130 100 L 130 340' },
+          { d: 'M 270 100 L 270 340' },
+          { d: 'M 130 218 L 270 218' }
+        ]
+      },
+      {
+        char: 'I', section: 'Capitals',
+        strokes: [
+          { d: 'M 200 100 L 200 340' },
+          { d: 'M 148 100 L 252 100' },
+          { d: 'M 148 340 L 252 340' }
+        ]
+      },
+      {
+        char: 'J', section: 'Capitals',
+        strokes: [
+          { d: 'M 234 100 L 234 276 C 234 320, 206 340, 174 340 C 148 340, 130 324, 124 298' },
+          { d: 'M 176 100 L 276 100' }
+        ]
+      },
+      {
+        char: 'K', section: 'Capitals',
+        strokes: [
+          { d: 'M 134 100 L 134 340' },
+          { d: 'M 266 100 L 134 232' },
+          { d: 'M 176 190 L 270 340' }
+        ]
+      },
+      {
+        char: 'L', section: 'Capitals',
+        strokes: [
+          { d: 'M 138 100 L 138 340' },
+          { d: 'M 138 340 L 266 340' }
+        ]
+      },
+      {
+        char: 'M', section: 'Capitals',
+        strokes: [
+          { d: 'M 114 100 L 114 340' },
+          { d: 'M 114 100 L 200 264' },
+          { d: 'M 286 100 L 200 264' },
+          { d: 'M 286 100 L 286 340' }
+        ]
+      },
+      {
+        char: 'N', section: 'Capitals',
+        strokes: [
+          { d: 'M 130 100 L 130 340' },
+          { d: 'M 130 100 L 270 340' },
+          { d: 'M 270 100 L 270 340' }
+        ]
+      },
+      {
+        char: 'O', section: 'Capitals',
+        strokes: [
+          { d: 'M 200 100 C 138 100, 114 156, 114 220 C 114 284, 138 340, 200 340 C 262 340, 286 284, 286 220 C 286 156, 262 100, 200 100' }
+        ]
+      },
+      {
+        char: 'P', section: 'Capitals',
+        strokes: [
+          { d: 'M 136 100 L 136 340' },
+          { d: 'M 136 100 L 210 100 C 272 100, 274 226, 210 226 L 136 226' }
+        ]
+      },
+      {
+        char: 'Q', section: 'Capitals',
+        strokes: [
+          { d: 'M 200 100 C 138 100, 114 156, 114 220 C 114 284, 138 340, 200 340 C 262 340, 286 284, 286 220 C 286 156, 262 100, 200 100' },
+          { d: 'M 226 282 L 290 348' }
+        ]
+      },
+      {
+        char: 'R', section: 'Capitals',
+        strokes: [
+          { d: 'M 136 100 L 136 340' },
+          { d: 'M 136 100 L 210 100 C 270 100, 272 222, 210 222 L 136 222' },
+          { d: 'M 196 222 L 270 340' }
+        ]
+      },
+      {
+        char: 'S', section: 'Capitals',
+        strokes: [
+          { d: 'M 262 134 C 248 110, 224 100, 198 100 C 156 100, 130 124, 130 158 C 130 194, 158 206, 202 218 C 248 230, 274 246, 274 282 C 274 318, 244 340, 200 340 C 164 340, 138 326, 126 302' }
+        ]
+      },
+      {
+        char: 'T', section: 'Capitals',
+        strokes: [
+          { d: 'M 200 100 L 200 340' },
+          { d: 'M 118 100 L 282 100' }
+        ]
+      },
+      {
+        char: 'U', section: 'Capitals',
+        strokes: [
+          { d: 'M 130 100 L 130 264 C 130 314, 158 340, 200 340 C 242 340, 270 314, 270 264 L 270 100' }
+        ]
+      },
+      {
+        char: 'V', section: 'Capitals',
+        strokes: [
+          { d: 'M 124 100 L 200 340' },
+          { d: 'M 276 100 L 200 340' }
+        ]
+      },
+      {
+        char: 'W', section: 'Capitals',
+        strokes: [
+          { d: 'M 104 100 L 150 340' },
+          { d: 'M 150 340 L 200 166' },
+          { d: 'M 200 166 L 250 340' },
+          { d: 'M 250 340 L 296 100' }
+        ]
+      },
+      {
+        char: 'X', section: 'Capitals',
+        strokes: [
+          { d: 'M 128 100 L 272 340' },
+          { d: 'M 272 100 L 128 340' }
+        ]
+      },
+      {
+        char: 'Y', section: 'Capitals',
+        strokes: [
+          { d: 'M 124 100 L 200 218' },
+          { d: 'M 276 100 L 200 218' },
+          { d: 'M 200 218 L 200 340' }
+        ]
+      },
+      {
+        char: 'Z', section: 'Capitals',
+        strokes: [
+          { d: 'M 128 100 L 272 100' },
+          { d: 'M 272 100 L 128 340' },
+          { d: 'M 128 340 L 272 340' }
+        ]
+      },
+
+      // ===================== NUMERALS (0 - 9) =====================
+      {
+        char: '0', section: 'Numerals',
+        strokes: [
+          { d: 'M 200 100 C 146 100, 128 156, 128 220 C 128 284, 146 340, 200 340 C 254 340, 272 284, 272 220 C 272 156, 254 100, 200 100' }
+        ]
+      },
+      {
+        char: '1', section: 'Numerals',
+        strokes: [
+          { d: 'M 200 100 L 200 340' }
+        ]
+      },
+      {
+        char: '2', section: 'Numerals',
+        strokes: [
+          { d: 'M 134 154 C 138 118, 166 100, 202 100 C 242 100, 266 124, 266 158 C 266 194, 240 220, 198 260 L 130 340 L 272 340' }
+        ]
+      },
+      {
+        char: '3', section: 'Numerals',
+        strokes: [
+          { d: 'M 138 138 C 152 112, 174 100, 202 100 C 242 100, 264 124, 264 156 C 264 188, 240 212, 194 214 C 244 216, 272 242, 272 280 C 272 318, 242 340, 200 340 C 166 340, 142 326, 130 302' }
+        ]
+      },
+      {
+        char: '4', section: 'Numerals',
+        strokes: [
+          { d: 'M 146 100 L 146 236 L 274 236' },
+          { d: 'M 234 100 L 234 340' }
+        ]
+      },
+      {
+        char: '5', section: 'Numerals',
+        strokes: [
+          { d: 'M 150 100 L 142 204 C 158 190, 180 184, 202 184 C 246 184, 272 214, 272 260 C 272 310, 242 340, 198 340 C 164 340, 140 326, 128 302' },
+          { d: 'M 150 100 L 262 100' }
+        ]
+      },
+      {
+        char: '6', section: 'Numerals',
+        strokes: [
+          { d: 'M 250 116 C 234 104, 218 100, 202 100 C 150 100, 128 164, 128 242 C 128 308, 158 340, 202 340 C 246 340, 272 308, 272 266 C 272 222, 244 196, 202 196 C 166 196, 142 214, 132 240' }
+        ]
+      },
+      {
+        char: '7', section: 'Numerals',
+        strokes: [
+          { d: 'M 128 100 L 272 100 L 170 340' }
+        ]
+      },
+      {
+        char: '8', section: 'Numerals',
+        strokes: [
+          { d: 'M 200 100 C 160 100, 138 122, 138 152 C 138 184, 166 202, 200 214 C 238 228, 270 248, 270 284 C 270 318, 240 340, 200 340 C 160 340, 130 318, 130 284 C 130 248, 162 228, 200 214 C 234 202, 262 184, 262 152 C 262 122, 240 100, 200 100' }
+        ]
+      },
+      {
+        char: '9', section: 'Numerals',
+        strokes: [
+          { d: 'M 258 164 C 258 126, 232 100, 198 100 C 158 100, 134 128, 134 166 C 134 204, 158 230, 198 230 C 232 230, 258 202, 258 164' },
+          { d: 'M 258 164 L 258 340' }
+        ]
+      },
+
+      // ===================== LOWERCASE (a - z) =====================
+      {
+        char: 'a', section: 'Lowercase',
+        strokes: [
+          { d: 'M 254 256 C 242 232, 222 220, 198 220 C 162 220, 140 246, 140 280 C 140 314, 162 340, 198 340 C 222 340, 242 328, 254 304' },
+          { d: 'M 254 220 L 254 340' }
+        ]
+      },
+      {
+        char: 'b', section: 'Lowercase',
+        strokes: [
+          { d: 'M 146 100 L 146 340' },
+          { d: 'M 146 256 C 158 232, 178 220, 202 220 C 238 220, 260 246, 260 280 C 260 314, 238 340, 202 340 C 178 340, 158 328, 146 304' }
+        ]
+      },
+      {
+        char: 'c', section: 'Lowercase',
+        strokes: [
+          { d: 'M 254 246 C 242 228, 224 220, 200 220 C 162 220, 140 246, 140 280 C 140 314, 162 340, 200 340 C 224 340, 242 332, 254 314' }
+        ]
+      },
+      {
+        char: 'd', section: 'Lowercase',
+        strokes: [
+          { d: 'M 254 256 C 242 232, 222 220, 198 220 C 162 220, 140 246, 140 280 C 140 314, 162 340, 198 340 C 222 340, 242 328, 254 304' },
+          { d: 'M 254 100 L 254 340' }
+        ]
+      },
+      {
+        char: 'e', section: 'Lowercase',
+        strokes: [
+          { d: 'M 142 278 L 258 278 C 258 242, 234 220, 200 220 C 164 220, 140 246, 140 280 C 140 314, 164 340, 202 340 C 226 340, 244 330, 254 314' }
+        ]
+      },
+      {
+        char: 'f', section: 'Lowercase',
+        strokes: [
+          { d: 'M 248 114 C 236 104, 224 100, 212 100 C 192 100, 184 114, 184 142 L 184 340' },
+          { d: 'M 146 220 L 236 220' }
+        ]
+      },
+      {
+        char: 'g', section: 'Lowercase',
+        strokes: [
+          { d: 'M 254 256 C 242 232, 222 220, 198 220 C 162 220, 140 246, 140 280 C 140 314, 162 340, 198 340 C 222 340, 242 328, 254 304' },
+          { d: 'M 254 220 L 254 378 C 254 414, 230 430, 198 430 C 174 430, 156 420, 146 404' }
+        ]
+      },
+      {
+        char: 'h', section: 'Lowercase',
+        strokes: [
+          { d: 'M 148 100 L 148 340' },
+          { d: 'M 148 262 C 156 234, 180 220, 206 220 C 236 220, 254 238, 254 270 L 254 340' }
+        ]
+      },
+      {
+        char: 'i', section: 'Lowercase',
+        strokes: [
+          { d: 'M 200 220 L 200 340' },
+          { isDot: true, x: 200, y: 174 }
+        ]
+      },
+      {
+        char: 'j', section: 'Lowercase',
+        strokes: [
+          { d: 'M 218 220 L 218 380 C 218 414, 198 430, 170 430 C 152 430, 138 422, 130 408' },
+          { isDot: true, x: 218, y: 174 }
+        ]
+      },
+      {
+        char: 'k', section: 'Lowercase',
+        strokes: [
+          { d: 'M 148 100 L 148 340' },
+          { d: 'M 248 220 L 148 290' },
+          { d: 'M 182 266 L 252 340' }
+        ]
+      },
+      {
+        char: 'l', section: 'Lowercase',
+        strokes: [
+          { d: 'M 200 100 L 200 340' }
+        ]
+      },
+      {
+        char: 'm', section: 'Lowercase',
+        strokes: [
+          { d: 'M 116 220 L 116 340' },
+          { d: 'M 116 260 C 122 232, 140 220, 162 220 C 186 220, 200 236, 200 266 L 200 340' },
+          { d: 'M 200 260 C 206 232, 224 220, 246 220 C 270 220, 284 236, 284 266 L 284 340' }
+        ]
+      },
+      {
+        char: 'n', section: 'Lowercase',
+        strokes: [
+          { d: 'M 148 220 L 148 340' },
+          { d: 'M 148 262 C 156 234, 180 220, 206 220 C 236 220, 254 238, 254 270 L 254 340' }
+        ]
+      },
+      {
+        char: 'o', section: 'Lowercase',
+        strokes: [
+          { d: 'M 200 220 C 162 220, 140 246, 140 280 C 140 314, 162 340, 200 340 C 238 340, 260 314, 260 280 C 260 246, 238 220, 200 220' }
+        ]
+      },
+      {
+        char: 'p', section: 'Lowercase',
+        strokes: [
+          { d: 'M 146 220 L 146 430' },
+          { d: 'M 146 256 C 158 232, 178 220, 202 220 C 238 220, 260 246, 260 280 C 260 314, 238 340, 202 340 C 178 340, 158 328, 146 304' }
+        ]
+      },
+      {
+        char: 'q', section: 'Lowercase',
+        strokes: [
+          { d: 'M 254 256 C 242 232, 222 220, 198 220 C 162 220, 140 246, 140 280 C 140 314, 162 340, 198 340 C 222 340, 242 328, 254 304' },
+          { d: 'M 254 220 L 254 430' }
+        ]
+      },
+      {
+        char: 'r', section: 'Lowercase',
+        strokes: [
+          { d: 'M 160 220 L 160 340' },
+          { d: 'M 160 264 C 168 234, 192 220, 222 220 C 234 220, 244 224, 250 230' }
+        ]
+      },
+      {
+        char: 's', section: 'Lowercase',
+        strokes: [
+          { d: 'M 248 242 C 238 226, 220 220, 200 220 C 170 220, 150 234, 150 252 C 150 272, 170 278, 202 284 C 234 290, 254 298, 254 316 C 254 332, 234 340, 202 340 C 178 340, 158 334, 146 320' }
+        ]
+      },
+      {
+        char: 't', section: 'Lowercase',
+        strokes: [
+          { d: 'M 200 132 L 200 340' },
+          { d: 'M 156 220 L 244 220' }
+        ]
+      },
+      {
+        char: 'u', section: 'Lowercase',
+        strokes: [
+          { d: 'M 148 220 L 148 292 C 148 322, 168 340, 198 340 C 226 340, 246 324, 254 296' },
+          { d: 'M 254 220 L 254 340' }
+        ]
+      },
+      {
+        char: 'v', section: 'Lowercase',
+        strokes: [
+          { d: 'M 146 220 L 200 340' },
+          { d: 'M 254 220 L 200 340' }
+        ]
+      },
+      {
+        char: 'w', section: 'Lowercase',
+        strokes: [
+          { d: 'M 116 220 L 154 340' },
+          { d: 'M 154 340 L 200 238' },
+          { d: 'M 200 238 L 246 340' },
+          { d: 'M 246 340 L 284 220' }
+        ]
+      },
+      {
+        char: 'x', section: 'Lowercase',
+        strokes: [
+          { d: 'M 148 220 L 252 340' },
+          { d: 'M 252 220 L 148 340' }
+        ]
+      },
+      {
+        char: 'y', section: 'Lowercase',
+        strokes: [
+          { d: 'M 148 220 L 200 340' },
+          { d: 'M 252 220 L 164 430' }
+        ]
+      },
+      {
+        char: 'z', section: 'Lowercase',
+        strokes: [
+          { d: 'M 148 220 L 252 220' },
+          { d: 'M 252 220 L 148 340' },
+          { d: 'M 148 340 L 252 340' }
+        ]
+      }
+    ];
+
+    // ============================================================================
+    // APPLICATION STATE & CONSTANTS
+    // ============================================================================
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const TRACK_WIDTH = 34;
+    const INK_WIDTH = 30;
+    const HIT_RADIUS = 44;         // Generous finger-friendly hit radius in SVG units
+    const DOT_HIT_RADIUS = 54;     // Tap radius for 'i' and 'j' dots
+    const SAMPLE_STEP = 3;         // Waypoint spacing in SVG units
+    const COMPLETION_RATIO = 0.92; // Snap-complete threshold (92%)
+    const IDLE_TIMEOUT_MS = 10000; // 10 seconds idle before hint animation
+
+    const state = {
+      charIndex: 0,
+      activeStrokeIndex: 0,
+      isDrawing: false,
+      activePointerId: null,
+      isTransitioning: false,
+      soundEnabled: true,
+      completedChars: new Set(),
+
+      // Sampled stroke data for current character
+      strokesData: [],
+      currentWaypointIdx: 0,
+
+      // Idle hint tracking
+      idleTimer: null,
+      hintActive: false,
+      hintRafId: null,
+      hintStartTime: 0
+    };
+
+    // DOM Elements
+    const svg = document.getElementById('trace-svg');
+    const layerTracks = document.getElementById('layer-tracks');
+    const layerInk = document.getElementById('layer-ink');
+    const layerGuides = document.getElementById('layer-guides');
+    const layerHint = document.getElementById('layer-hint');
+    const layerBadges = document.getElementById('layer-badges');
+
+    const sectionBadge = document.getElementById('section-badge');
+    const progressLabel = document.getElementById('progress-label');
+    const strokeDots = document.getElementById('stroke-dots');
+    const strokeText = document.getElementById('stroke-text');
+    const loopToast = document.getElementById('loop-toast');
+
+    const pickerModal = document.getElementById('picker-modal');
+    const pickerContent = document.getElementById('picker-content');
+    const iconSoundOn = document.getElementById('icon-sound-on');
+    const iconSoundOff = document.getElementById('icon-sound-off');
+
+    // ============================================================================
+    // WEB AUDIO API SOUND ENGINE (Gentle Chimes, Zero External Assets)
+    // ============================================================================
+    let audioCtx = null;
+
+    function ensureAudio() {
+      if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+    }
+
+    function playTone(freq, duration = 0.18, startTimeOffset = 0, volume = 0.12, type = 'sine') {
+      if (!state.soundEnabled) return;
+      try {
+        ensureAudio();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime + startTimeOffset;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(volume, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      } catch (e) {
+        // Ignore audio errors gracefully
+      }
+    }
+
+    function playStrokeChime() {
+      playTone(587.33, 0.16, 0, 0.11, 'sine');    // D5
+      playTone(880.00, 0.22, 0.06, 0.09, 'sine'); // A5
+    }
+
+    function playLetterCompleteChime() {
+      playTone(523.25, 0.18, 0.00, 0.11, 'sine'); // C5
+      playTone(659.25, 0.18, 0.08, 0.11, 'sine'); // E5
+      playTone(783.99, 0.22, 0.16, 0.12, 'sine'); // G5
+      playTone(1046.5, 0.35, 0.24, 0.13, 'sine'); // C6
+    }
+
+    // ============================================================================
+    // SVG HELPER & COORDINATE CONVERSION
+    // ============================================================================
+    function createSvgEl(tag, attrs = {}) {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        el.setAttribute(k, v);
+      }
+      return el;
+    }
+
+    function clientToSvgPoint(clientX, clientY) {
+      const pt = svg.createSVGPoint();
+      pt.x = clientX;
+      pt.y = clientY;
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return { x: 0, y: 0 };
+      const transformed = pt.matrixTransform(ctm.inverse());
+      return { x: transformed.x, y: transformed.y };
+    }
+
+    function dist(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    // ============================================================================
+    // LOAD & RENDER CHARACTER
+    // ============================================================================
+    function loadCharacter(index) {
+      stopHintAnimation();
+      state.charIndex = ((index % CHARACTERS.length) + CHARACTERS.length) % CHARACTERS.length;
+      state.activeStrokeIndex = 0;
+      state.currentWaypointIdx = 0;
+      state.isDrawing = false;
+      state.activePointerId = null;
+      state.isTransitioning = false;
+      state.strokesData = [];
+
+      const charObj = CHARACTERS[state.charIndex];
+
+      // Update header UI
+      sectionBadge.textContent = charObj.section;
+      const badgeStyles = {
+        Capitals: 'bg-blue-100 text-blue-800',
+        Numerals: 'bg-amber-100 text-amber-800',
+        Lowercase: 'bg-emerald-100 text-emerald-800'
+      };
+      sectionBadge.className = `px-2.5 py-1 rounded-full text-xs font-semibold tracking-wide whitespace-nowrap ${badgeStyles[charObj.section]}`;
+      progressLabel.textContent = `${charObj.char} • ${state.charIndex + 1} / ${CHARACTERS.length}`;
+
+      // Clear SVG layers
+      layerTracks.innerHTML = '';
+      layerInk.innerHTML = '';
+      layerGuides.innerHTML = '';
+      layerHint.innerHTML = '';
+      layerBadges.innerHTML = '';
+
+      // Build tracks, ink elements, and sampled waypoints for each stroke
+      charObj.strokes.forEach((strokeDef, idx) => {
+        if (strokeDef.isDot) {
+          // Track dot
+          const trackDot = createSvgEl('circle', {
+            cx: strokeDef.x,
+            cy: strokeDef.y,
+            r: TRACK_WIDTH * 0.54,
+            fill: 'var(--track-color)'
+          });
+          layerTracks.appendChild(trackDot);
+
+          // Ink dot (hidden until tapped)
+          const inkDot = createSvgEl('circle', {
+            cx: strokeDef.x,
+            cy: strokeDef.y,
+            r: INK_WIDTH * 0.52,
+            fill: 'var(--ink-color)',
+            opacity: '0',
+            style: 'transition: opacity 0.2s ease, transform 0.2s ease; transform-box: fill-box; transform-origin: center;'
+          });
+          layerInk.appendChild(inkDot);
+
+          state.strokesData.push({
+            isDot: true,
+            x: strokeDef.x,
+            y: strokeDef.y,
+            inkEl: inkDot,
+            completed: false
+          });
+        } else {
+          // Track groove
+          const trackPath = createSvgEl('path', {
+            d: strokeDef.d,
+            fill: 'none',
+            stroke: 'var(--track-color)',
+            'stroke-width': TRACK_WIDTH,
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round'
+          });
+          layerTracks.appendChild(trackPath);
+
+          // Sample dense sequential waypoints along exact SVG path
+          const totalLength = trackPath.getTotalLength();
+          const waypoints = [];
+          const steps = Math.max(2, Math.ceil(totalLength / SAMPLE_STEP));
+          for (let i = 0; i <= steps; i++) {
+            const dLen = (i / steps) * totalLength;
+            const p = trackPath.getPointAtLength(dLen);
+            waypoints.push({ x: p.x, y: p.y, dist: dLen });
+          }
+
+          // Ink path (progressively revealed with stroke-dashoffset)
+          const inkPath = createSvgEl('path', {
+            d: strokeDef.d,
+            fill: 'none',
+            stroke: 'var(--ink-color)',
+            'stroke-width': INK_WIDTH,
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round',
+            'stroke-dasharray': totalLength,
+            'stroke-dashoffset': totalLength,
+            opacity: '0'
+          });
+          layerInk.appendChild(inkPath);
+
+          state.strokesData.push({
+            isDot: false,
+            d: strokeDef.d,
+            totalLength,
+            waypoints,
+            inkEl: inkPath,
+            completed: false
+          });
+        }
+      });
+
+      renderActiveStrokeCues();
+      updateStrokeStatusUI();
+      resetIdleTimer();
+    }
+
+    /**
+     * Renders the dashed directional guide, directional arrow cue, and numbered start dot
+     * for the currently active stroke.
+     */
+    function renderActiveStrokeCues() {
+      layerGuides.innerHTML = '';
+      layerBadges.innerHTML = '';
+
+      if (state.activeStrokeIndex >= state.strokesData.length) return;
+      const stroke = state.strokesData[state.activeStrokeIndex];
+      const strokeNum = state.activeStrokeIndex + 1;
+
+      if (stroke.isDot) {
+        // Numbered tap badge on the dot
+        const g = createSvgEl('g', { class: 'start-badge-pulse', filter: 'url(#badge-shadow)' });
+        g.appendChild(createSvgEl('circle', {
+          cx: stroke.x, cy: stroke.y, r: 15,
+          fill: '#2563eb', stroke: '#ffffff', 'stroke-width': 3
+        }));
+        const txt = createSvgEl('text', {
+          x: stroke.x, y: stroke.y + 5,
+          'text-anchor': 'middle', fill: '#ffffff',
+          'font-size': '14', 'font-weight': '700'
+        });
+        txt.textContent = strokeNum;
+        g.appendChild(txt);
+        layerBadges.appendChild(g);
+        return;
+      }
+
+      // Subtle dashed directional guide along the active stroke
+      const guidePath = createSvgEl('path', {
+        d: stroke.d,
+        fill: 'none',
+        stroke: '#64748b',
+        'stroke-width': 3,
+        'stroke-dasharray': '7 8',
+        'stroke-linecap': 'round',
+        opacity: '0.55'
+      });
+      layerGuides.appendChild(guidePath);
+
+      // Directional arrow cue slightly ahead of the start point
+      const arrowDist = Math.min(stroke.totalLength * 0.35, 42);
+      const p1 = getPointAtDist(stroke, Math.max(0, arrowDist - 6));
+      const p2 = getPointAtDist(stroke, Math.min(stroke.totalLength, arrowDist + 6));
+      const angleDeg = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180 / Math.PI);
+
+      const arrowGroup = createSvgEl('g', {
+        transform: `translate(${p2.x}, ${p2.y}) rotate(${angleDeg})`
+      });
+      arrowGroup.appendChild(createSvgEl('path', {
+        d: 'M -8 -6 L 2 0 L -8 6',
+        fill: 'none',
+        stroke: '#2563eb',
+        'stroke-width': 3.5,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round'
+      }));
+      layerGuides.appendChild(arrowGroup);
+
+      // Numbered starting dot badge
+      const startPt = stroke.waypoints[0];
+      const badgeG = createSvgEl('g', { class: 'start-badge-pulse', filter: 'url(#badge-shadow)' });
+      badgeG.appendChild(createSvgEl('circle', {
+        cx: startPt.x, cy: startPt.y, r: 15,
+        fill: '#2563eb', stroke: '#ffffff', 'stroke-width': 3
+      }));
+      const numText = createSvgEl('text', {
+        x: startPt.x, y: startPt.y + 5,
+        'text-anchor': 'middle', fill: '#ffffff',
+        'font-size': '14', 'font-weight': '700'
+      });
+      numText.textContent = strokeNum;
+      badgeG.appendChild(numText);
+      layerBadges.appendChild(badgeG);
+    }
+
+    function getPointAtDist(stroke, d) {
+      if (!stroke.waypoints || stroke.waypoints.length === 0) return { x: 0, y: 0 };
+      const ratio = Math.max(0, Math.min(1, d / stroke.totalLength));
+      const idx = Math.min(stroke.waypoints.length - 1, Math.round(ratio * (stroke.waypoints.length - 1)));
+      return stroke.waypoints[idx];
+    }
+
+    function updateStrokeStatusUI() {
+      const total = state.strokesData.length;
+      const current = Math.min(state.activeStrokeIndex + 1, total);
+      strokeDots.innerHTML = '';
+      for (let i = 0; i < total; i++) {
+        const dot = document.createElement('span');
+        const isDone = state.strokesData[i].completed;
+        const isActive = i === state.activeStrokeIndex;
+        dot.className = `w-2.5 h-2.5 rounded-full transition-all ${
+          isDone ? 'bg-blue-600 scale-100' :
+          isActive ? 'bg-blue-400 ring-2 ring-blue-200 scale-110' :
+          'bg-slate-300'
+        }`;
+        strokeDots.appendChild(dot);
+      }
+      if (state.activeStrokeIndex >= total) {
+        strokeText.textContent = 'Great job!';
+      } else {
+        const active = state.strokesData[state.activeStrokeIndex];
+        strokeText.textContent = active.isDot
+          ? `Stroke ${current} of ${total} (Tap dot)`
+          : `Stroke ${current} of ${total}`;
+      }
+    }
+
+    // ============================================================================
+    // INTERACTIVE POINTER TRACING MECHANICS
+    // ============================================================================
+    function handlePointerDown(e) {
+      if (state.isTransitioning) return;
+      if (state.activeStrokeIndex >= state.strokesData.length) return;
+
+      // Reset 10-second idle hint immediately on any touch/click
+      resetIdleTimer();
+      ensureAudio();
+
+      const pt = clientToSvgPoint(e.clientX, e.clientY);
+      const stroke = state.strokesData[state.activeStrokeIndex];
+
+      // Handle dot stroke ('i', 'j') with a simple tap
+      if (stroke.isDot) {
+        if (dist(pt, stroke) <= DOT_HIT_RADIUS) {
+          completeCurrentStroke();
+        }
+        return;
+      }
+
+      // Check if pointer is near the current waypoint (or slightly ahead)
+      const lookahead = 18;
+      const maxIdx = Math.min(stroke.waypoints.length - 1, state.currentWaypointIdx + lookahead);
+      let bestIdx = -1;
+      let bestDist = HIT_RADIUS;
+
+      for (let i = state.currentWaypointIdx; i <= maxIdx; i++) {
+        const d = dist(pt, stroke.waypoints[i]);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+
+      if (bestIdx !== -1) {
+        state.isDrawing = true;
+        state.activePointerId = e.pointerId;
+        try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+        advanceStrokeProgress(bestIdx);
+      }
+    }
+
+    function handlePointerMove(e) {
+      if (!state.isDrawing || e.pointerId !== state.activePointerId) return;
+      if (state.isTransitioning) return;
+
+      resetIdleTimer();
+
+      const pt = clientToSvgPoint(e.clientX, e.clientY);
+      const stroke = state.strokesData[state.activeStrokeIndex];
+      if (!stroke || stroke.isDot) return;
+
+      // Search strictly forward within a bounded window so user cannot skip ahead or trace backwards
+      const lookahead = 24;
+      const maxIdx = Math.min(stroke.waypoints.length - 1, state.currentWaypointIdx + lookahead);
+      let bestIdx = -1;
+      let bestDist = HIT_RADIUS;
+
+      for (let i = state.currentWaypointIdx; i <= maxIdx; i++) {
+        const d = dist(pt, stroke.waypoints[i]);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+
+      if (bestIdx > state.currentWaypointIdx) {
+        advanceStrokeProgress(bestIdx);
+      }
+    }
+
+    function handlePointerUp(e) {
+      if (e.pointerId === state.activePointerId) {
+        state.isDrawing = false;
+        state.activePointerId = null;
+      }
+    }
+
+    function advanceStrokeProgress(newIdx) {
+      const stroke = state.strokesData[state.activeStrokeIndex];
+      state.currentWaypointIdx = newIdx;
+      const currentDist = stroke.waypoints[newIdx].dist;
+
+      // Reveal ink smoothly
+      stroke.inkEl.setAttribute('opacity', '1');
+      stroke.inkEl.setAttribute('stroke-dashoffset', Math.max(0, stroke.totalLength - currentDist));
+
+      // Hide start badge once user has started moving along the stroke
+      if (currentDist > 16) {
+        layerBadges.style.opacity = '0.25';
+      }
+
+      // Snap-complete at >= 92%
+      if (currentDist / stroke.totalLength >= COMPLETION_RATIO) {
+        completeCurrentStroke();
+      }
+    }
+
+    function completeCurrentStroke() {
+      const stroke = state.strokesData[state.activeStrokeIndex];
+      stroke.completed = true;
+      state.isDrawing = false;
+      state.activePointerId = null;
+      layerBadges.style.opacity = '1';
+
+      if (stroke.isDot) {
+        stroke.inkEl.setAttribute('opacity', '1');
+      } else {
+        stroke.inkEl.setAttribute('opacity', '1');
+        stroke.inkEl.setAttribute('stroke-dashoffset', '0');
+      }
+
+      state.activeStrokeIndex++;
+      state.currentWaypointIdx = 0;
+
+      if (state.activeStrokeIndex >= state.strokesData.length) {
+        // Character completed!
+        layerGuides.innerHTML = '';
+        layerBadges.innerHTML = '';
+        updateStrokeStatusUI();
+        onCharacterCompleted();
+      } else {
+        playStrokeChime();
+        renderActiveStrokeCues();
+        updateStrokeStatusUI();
+        resetIdleTimer();
+      }
+    }
+
+    function onCharacterCompleted() {
+      state.isTransitioning = true;
+      stopHintAnimation();
+      clearTimeout(state.idleTimer);
+
+      state.completedChars.add(state.charIndex);
+      playLetterCompleteChime();
+      triggerConfetti(state.charIndex === CHARACTERS.length - 1 ? 90 : 45);
+
+      const isLastChar = state.charIndex === CHARACTERS.length - 1;
+      if (isLastChar) {
+        showLoopToast();
+      }
+
+      setTimeout(() => {
+        loadCharacter(state.charIndex + 1);
+      }, isLastChar ? 1800 : 1050);
+    }
+
+    function showLoopToast() {
+      loopToast.classList.remove('opacity-0', 'scale-95');
+      loopToast.classList.add('opacity-100', 'scale-100');
+      setTimeout(() => {
+        loopToast.classList.remove('opacity-100', 'scale-100');
+        loopToast.classList.add('opacity-0', 'scale-95');
+      }, 3200);
+    }
+
+    // ============================================================================
+    // 10-SECOND IDLE LOOPING HINT ANIMATION
+    // ============================================================================
+    function resetIdleTimer() {
+      stopHintAnimation();
+      clearTimeout(state.idleTimer);
+      if (state.isTransitioning) return;
+      state.idleTimer = setTimeout(() => {
+        startHintAnimation();
+      }, IDLE_TIMEOUT_MS);
+    }
+
+    function stopHintAnimation() {
+      state.hintActive = false;
+      if (state.hintRafId) {
+        cancelAnimationFrame(state.hintRafId);
+        state.hintRafId = null;
+      }
+      layerHint.style.display = 'none';
+      layerHint.innerHTML = '';
+    }
+
+    function startHintAnimation() {
+      if (state.isTransitioning || state.isDrawing) return;
+      if (state.activeStrokeIndex >= state.strokesData.length) return;
+
+      const stroke = state.strokesData[state.activeStrokeIndex];
+      state.hintActive = true;
+      layerHint.innerHTML = '';
+      layerHint.style.display = 'block';
+
+      if (stroke.isDot) {
+        // Pulsing tap cue for dot strokes ('i', 'j')
+        layerHint.appendChild(createSvgEl('circle', {
+          cx: stroke.x, cy: stroke.y, r: 14,
+          fill: 'none', stroke: '#f59e0b', 'stroke-width': 4,
+          class: 'dot-ripple-anim'
+        }));
+        const hand = createHintPointerGroup(stroke.x, stroke.y);
+        layerHint.appendChild(hand);
+        return;
+      }
+
+      // Luminous trailing path along the exact curve
+      const trailPath = createSvgEl('path', {
+        d: stroke.d,
+        fill: 'none',
+        stroke: '#f59e0b',
+        'stroke-width': 12,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'stroke-dasharray': stroke.totalLength,
+        'stroke-dashoffset': stroke.totalLength,
+        opacity: '0.75',
+        filter: 'url(#hint-glow)'
+      });
+      layerHint.appendChild(trailPath);
+
+      // Glowing beacon + friendly pointer hand
+      const startPt = stroke.waypoints[0];
+      const pointerGroup = createHintPointerGroup(startPt.x, startPt.y);
+      layerHint.appendChild(pointerGroup);
+
+      const moveDuration = Math.max(1200, Math.min(2400, stroke.totalLength * 5.2));
+      const pauseDuration = 650;
+      const cycleDuration = moveDuration + pauseDuration;
+      state.hintStartTime = performance.now();
+
+      function animateHint(now) {
+        if (!state.hintActive) return;
+        const elapsed = (now - state.hintStartTime) % cycleDuration;
+
+        if (elapsed <= moveDuration) {
+          // Smooth ease-in-out glide along exact curve
+          const rawT = elapsed / moveDuration;
+          const t = rawT < 0.5 ? 2 * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
+          const currentDist = t * stroke.totalLength;
+          const pt = getPointAtDist(stroke, currentDist);
+
+          trailPath.setAttribute('stroke-dashoffset', stroke.totalLength - currentDist);
+          trailPath.setAttribute('opacity', '0.75');
+          pointerGroup.setAttribute('transform', `translate(${pt.x}, ${pt.y})`);
+          pointerGroup.setAttribute('opacity', '1');
+        } else {
+          // Brief pause & gentle fade at the end before looping
+          const pauseT = (elapsed - moveDuration) / pauseDuration;
+          const fade = Math.max(0, 1 - pauseT * 1.4);
+          trailPath.setAttribute('stroke-dashoffset', '0');
+          trailPath.setAttribute('opacity', (0.75 * fade).toFixed(2));
+          pointerGroup.setAttribute('opacity', fade.toFixed(2));
+        }
+
+        state.hintRafId = requestAnimationFrame(animateHint);
+      }
+
+      state.hintRafId = requestAnimationFrame(animateHint);
+    }
+
+    function createHintPointerGroup(x, y) {
+      const g = createSvgEl('g', { transform: `translate(${x}, ${y})` });
+      // Glowing halo
+      g.appendChild(createSvgEl('circle', {
+        cx: 0, cy: 0, r: 18,
+        fill: 'rgba(245, 158, 11, 0.28)',
+        stroke: '#f59e0b',
+        'stroke-width': 2.5
+      }));
+      // Bright core dot
+      g.appendChild(createSvgEl('circle', {
+        cx: 0, cy: 0, r: 7,
+        fill: '#ffffff',
+        stroke: '#d97706',
+        'stroke-width': 2.5
+      }));
+      // Friendly pointing finger icon offset slightly below-right of tip
+      const handPath = createSvgEl('path', {
+        d: 'M 2 4 C 2 1, 6 1, 6 4 L 6 14 L 8 13 C 10 12, 12 13, 12 16 L 14 15 C 16 14, 18 16, 18 18 L 19 18 C 21 18, 22 20, 22 23 L 21 29 C 20 33, 17 35, 12 35 L 7 35 C 3 35, 1 32, 0 28 L -3 20 C -4 18, -2 16, 0 17 L 2 19 Z',
+        fill: '#fffbeb',
+        stroke: '#b45309',
+        'stroke-width': 2,
+        'stroke-linejoin': 'round'
+      });
+      g.appendChild(handPath);
+      return g;
+    }
+
+    // ============================================================================
+    // CONFETTI CELEBRATION
+    // ============================================================================
+    const confettiCanvas = document.getElementById('confetti-canvas');
+    const cCtx = confettiCanvas.getContext('2d');
+    let confettiParticles = [];
+    let confettiRaf = null;
+
+    function resizeConfetti() {
+      confettiCanvas.width = window.innerWidth;
+      confettiCanvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeConfetti);
+    resizeConfetti();
+
+    function triggerConfetti(count = 45) {
+      const colors = ['#2563eb', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
+      const cx = confettiCanvas.width / 2;
+      const cy = confettiCanvas.height * 0.45;
+
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 4 + Math.random() * 9;
+        confettiParticles.push({
+          x: cx,
+          y: cy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 4,
+          size: 5 + Math.random() * 6,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          rotation: Math.random() * 360,
+          vRot: (Math.random() - 0.5) * 12,
+          life: 1
+        });
+      }
+
+      if (!confettiRaf) {
+        animateConfetti();
+      }
+    }
+
+    function animateConfetti() {
+      cCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+      confettiParticles = confettiParticles.filter(p => p.life > 0);
+
+      for (const p of confettiParticles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.28; // gravity
+        p.rotation += p.vRot;
+        p.life -= 0.018;
+
+        cCtx.save();
+        cCtx.translate(p.x, p.y);
+        cCtx.rotate((p.rotation * Math.PI) / 180);
+        cCtx.globalAlpha = Math.max(0, p.life);
+        cCtx.fillStyle = p.color;
+        cCtx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.65);
+        cCtx.restore();
+      }
+
+      if (confettiParticles.length > 0) {
+        confettiRaf = requestAnimationFrame(animateConfetti);
+      } else {
+        confettiRaf = null;
+      }
+    }
+
+    // ============================================================================
+    // CHARACTER PICKER MODAL
+    // ============================================================================
+    function openPicker() {
+      resetIdleTimer();
+      pickerContent.innerHTML = '';
+
+      const sections = ['Capitals', 'Numerals', 'Lowercase'];
+      sections.forEach(sec => {
+        const group = document.createElement('div');
+        const heading = document.createElement('h3');
+        heading.className = 'text-xs font-bold uppercase tracking-wider text-slate-500 mb-2';
+        heading.textContent = sec;
+        group.appendChild(heading);
+
+        const grid = document.createElement('div');
+        grid.className = 'grid grid-cols-6 sm:grid-cols-9 gap-2';
+
+        CHARACTERS.forEach((item, idx) => {
+          if (item.section !== sec) return;
+          const btn = document.createElement('button');
+          const isCurrent = idx === state.charIndex;
+          const isDone = state.completedChars.has(idx);
+
+          btn.className = `relative h-11 rounded-xl font-bold text-lg flex items-center justify-center transition active:scale-95 ${
+            isCurrent
+              ? 'bg-blue-600 text-white shadow-md ring-2 ring-blue-300'
+              : isDone
+                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-200'
+                : 'bg-white text-slate-700 border border-slate-200 hover:bg-amber-50'
+          }`;
+          btn.textContent = item.char;
+          btn.addEventListener('click', () => {
+            closePicker();
+            loadCharacter(idx);
+          });
+          grid.appendChild(btn);
+        });
+
+        group.appendChild(grid);
+        pickerContent.appendChild(group);
+      });
+
+      pickerModal.classList.remove('hidden');
+      pickerModal.classList.add('flex');
+    }
+
+    function closePicker() {
+      pickerModal.classList.add('hidden');
+      pickerModal.classList.remove('flex');
+      resetIdleTimer();
+    }
+
+    // ============================================================================
+    // EVENT LISTENERS & INITIALIZATION
+    // ============================================================================
+    svg.addEventListener('pointerdown', handlePointerDown);
+    svg.addEventListener('pointermove', handlePointerMove);
+    svg.addEventListener('pointerup', handlePointerUp);
+    svg.addEventListener('pointercancel', handlePointerUp);
+
+    document.getElementById('btn-prev').addEventListener('click', () => loadCharacter(state.charIndex - 1));
+    document.getElementById('btn-next').addEventListener('click', () => loadCharacter(state.charIndex + 1));
+    document.getElementById('btn-replay').addEventListener('click', () => loadCharacter(state.charIndex));
+    document.getElementById('btn-picker').addEventListener('click', openPicker);
+    document.getElementById('btn-close-picker').addEventListener('click', closePicker);
+    pickerModal.addEventListener('click', (e) => {
+      if (e.target === pickerModal) closePicker();
+    });
+
+    document.getElementById('btn-sound').addEventListener('click', () => {
+      state.soundEnabled = !state.soundEnabled;
+      iconSoundOn.classList.toggle('hidden', !state.soundEnabled);
+      iconSoundOff.classList.toggle('hidden', state.soundEnabled);
+      if (state.soundEnabled) playStrokeChime();
+      resetIdleTimer();
+    });
+
+    // Keyboard shortcuts for desktop convenience
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') loadCharacter(state.charIndex + 1);
+      else if (e.key === 'ArrowLeft') loadCharacter(state.charIndex - 1);
+      else if (e.key === 'r' || e.key === 'R') loadCharacter(state.charIndex);
+      else if (e.key === 'Escape') closePicker();
+    });
+
+    // Start at 'A'
+    loadCharacter(0);
+  </script>
+</body>
+</html>
